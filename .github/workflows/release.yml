@@ -1,0 +1,51 @@
+name: Build & Release Windows App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Build web bundle
+        run: npx vite build
+
+      - name: Package Windows Electron app
+        run: |
+          rm -rf /tmp/desktop-app /tmp/desktop-release
+          mkdir -p /tmp/desktop-app
+          cp electron/main.cjs electron/preload.cjs electron/package.json electron/tray-icon.png /tmp/desktop-app/
+          cp -r dist /tmp/desktop-app/dist
+          ELECTRON_VER=$(npm view electron version)
+          npx -y @electron/packager /tmp/desktop-app "Inkveil" \
+            --platform=win32 \
+            --arch=x64 \
+            --electron-version="$ELECTRON_VER" \
+            --out=/tmp/desktop-release \
+            --overwrite
+          cd /tmp/desktop-release
+          zip -qry "$GITHUB_WORKSPACE/Inkveil-win32-x64.zip" Inkveil-win32-x64/
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Inkveil-win32-x64.zip
+          generate_release_notes: true
